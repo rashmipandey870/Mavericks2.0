@@ -150,7 +150,7 @@ def main():
     add_bg(s7)
     add_header(s7, "Repository, Demo & Next Steps", "Ready for standardized Docker evaluation")
     add_bullets(s7, [
-        "GitHub Repository: <INSERT_GITHUB_REPO_URL>  (Tag: submission-v1)",
+        "GitHub Repository: https://github.com/rashmipandey870/Mavericks2.0  (Tag: submission-v1)",
         "Walkthrough Demo: <INSERT_DEMO_VIDEO_URL>  (Script: demo/SCRIPT.md | Runner: demo/run_demo.sh)",
         "Run Locally: pip install -r requirements.txt && python -m pipeline.run --repo repos/click --out tasks/ --skip-llm",
         "Run in Docker: harbor run -p tasks/<task_id> -a oracle -k 1 -o harbor_runs/<task_id>/oracle --no-delete -y"

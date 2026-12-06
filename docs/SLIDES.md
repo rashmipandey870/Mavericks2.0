@@ -41,5 +41,5 @@
 - **Limitations**: Host lacks WSL2/Docker Desktop (requires admin + reboot), so `nop`/`oracle` were verified in isolated local worktrees + `harbor lint`; Docker container run is ready via `harbor run`.
 
 ## Slide 7: Links & Next Steps
-- **GitHub Repository**: `<INSERT_GITHUB_REPO_URL>` (tag: `submission-v1`)
+- **GitHub Repository**: https://github.com/rashmipandey870/Mavericks2.0 (tag: `submission-v1`)
 - **Walkthrough Demo**: `<INSERT_DEMO_VIDEO_URL>` (`demo/SCRIPT.md` + `demo/run_demo.sh`)
