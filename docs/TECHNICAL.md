@@ -37,6 +37,7 @@ All 5 features were verified absent upstream via `git grep` (`validation/upstrea
 
 ## 4. Models & Tools Declared
 - **Agent / Fallback Spec Author**: **Antigravity (Gemini 4 Hydrogen)** — used to engineer the pipeline, inspect Harbor `0.25.0` internals, author/verify cached specs in `pipeline/cache/*.json`, and run validation.
+- **Role of `pipeline/cache/`**: Holds pre-generated JSON task specs (`instruction_md`, `edits`, `test_feature_py`, `mutations`) from earlier generation runs so `--skip-llm` can deterministically rebuild, lint, validate, and mutation-test all 5 Harbor packages without network/API calls.
 - **Configured LLM SDK**: `anthropic==2.17.0` (`pipeline/stages.py`).
   - *Workaround logged*: In `anthropic==2.17.0`, `messages.create()` does not accept `temperature` as a top-level keyword argument, so `temperature` was removed from the API call.
   - *Workaround logged*: The host's `ANTHROPIC_BASE_URL` (`https://zenmux.ai/api/anthropic`) returned `402` (zero balance) on paid models (`anthropic/claude-sonnet-4.5`) and `529 OverloadedError` on free-tier models (`z-ai/glm-4.7-flash-free`, `z-ai/glm-4.6v-flash-free`). Therefore, specs were cached in `pipeline/cache/` and rebuilt deterministically via `--skip-llm`.
