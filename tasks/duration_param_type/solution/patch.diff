@@ -1,0 +1,108 @@
+diff --git a/src/click/__init__.py b/src/click/__init__.py
+index a34ab02..1b30a79 100644
+--- a/src/click/__init__.py
++++ b/src/click/__init__.py
+@@ -56,6 +56,8 @@ from .termui import unstyle as unstyle
+ from .types import BOOL as BOOL
+ from .types import Choice as Choice
+ from .types import DateTime as DateTime
++from .types import DURATION as DURATION
++from .types import Duration as Duration
+ from .types import File as File
+ from .types import FLOAT as FLOAT
+ from .types import FloatRange as FloatRange
+diff --git a/src/click/types.py b/src/click/types.py
+index b6e98a9..948251c 100644
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -4,11 +4,13 @@ import abc
+ import collections.abc as cabc
+ import enum
+ import os
++import re
+ import stat
+ import sys
+ import typing as t
+ import uuid
+ from datetime import datetime
++from datetime import timedelta
+ from gettext import gettext as _
+ from gettext import ngettext
+ 
+@@ -1430,6 +1432,76 @@ BOOL: t.Final[BoolParamType] = BoolParamType()
+ UUID: t.Final[UUIDParameterType] = UUIDParameterType()
+ 
+ 
++class Duration(ParamType):
++    """The Duration type converts human-readable duration strings into
++    :class:`datetime.timedelta` objects.
++    """
++
++    name = "duration"
++
++    _UNIT_SECONDS: t.ClassVar[dict[str, float]] = {
++        "ms": 0.001,
++        "s": 1.0,
++        "m": 60.0,
++        "h": 3600.0,
++        "d": 86400.0,
++        "w": 604800.0,
++    }
++    _TOKEN_RE: t.ClassVar[re.Pattern[str]] = re.compile(
++        r"(\d+(?:\.\d+)?)\s*(ms|[smhdw])", re.IGNORECASE
++    )
++    _PLAIN_NUM_RE: t.ClassVar[re.Pattern[str]] = re.compile(r"^\d+(?:\.\d+)?$")
++
++    def convert(
++        self, value: t.Any, param: Parameter | None, ctx: Context | None
++    ) -> timedelta:
++        if isinstance(value, bool):
++            self.fail(f"{value!r} is not a valid duration.", param, ctx)
++
++        if isinstance(value, timedelta):
++            if value < timedelta(0):
++                self.fail(f"{value!r} is not a valid duration.", param, ctx)
++            return value
++
++        if isinstance(value, (int, float)):
++            if value < 0:
++                self.fail(f"{value!r} is not a valid duration.", param, ctx)
++            return timedelta(seconds=float(value))
++
++        if not isinstance(value, str):
++            self.fail(f"{value!r} is not a valid duration.", param, ctx)
++
++        stripped = value.strip()
++        if not stripped:
++            self.fail(f"{value!r} is not a valid duration.", param, ctx)
++
++        if self._PLAIN_NUM_RE.match(stripped):
++            return timedelta(seconds=float(stripped))
++
++        pos = 0
++        total_seconds = 0.0
++        for match in self._TOKEN_RE.finditer(stripped):
++            gap = stripped[pos : match.start()]
++            if gap.strip():
++                self.fail(f"{value!r} is not a valid duration.", param, ctx)
++            amount = float(match.group(1))
++            unit = match.group(2).lower()
++            total_seconds += amount * self._UNIT_SECONDS[unit]
++            pos = match.end()
++
++        if pos == 0 or stripped[pos:].strip():
++            self.fail(f"{value!r} is not a valid duration.", param, ctx)
++
++        return timedelta(seconds=total_seconds)
++
++    def __repr__(self) -> str:
++        return "Duration()"
++
++
++#: A human-readable duration parameter.
++DURATION: t.Final[Duration] = Duration()
++
++
+ class OptionHelpExtra(t.TypedDict, total=False):
+     envvars: tuple[str, ...]
+     default: str

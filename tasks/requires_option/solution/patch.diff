@@ -1,0 +1,42 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..2417749 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1393,6 +1393,21 @@ class Command:
+                 ).format(args=" ".join(map(str, args)))
+             )
+ 
++        if not ctx.resilient_parsing:
++            for param in self.get_params(ctx):
++                if isinstance(param, Option) and param.requires:
++                    if (
++                        param.name is not None
++                        and ctx.get_parameter_source(param.name) == ParameterSource.COMMANDLINE
++                    ):
++                        missing = [r for r in param.requires if ctx.params.get(r) is None]
++                        if missing:
++                            req_list = ", ".join(repr(m) for m in missing)
++                            raise UsageError(
++                                f"Option {param.name!r} requires {req_list}.",
++                                ctx=ctx,
++                            )
++
+         ctx.args = args
+         ctx._opt_prefixes.update(parser._opt_prefixes)
+         return args
+@@ -2999,6 +3014,7 @@ class Option(Parameter):
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        requires: cabc.Sequence[str] | None = None,
+         **attrs: t.Any,
+     ) -> None:
+         super().__init__(
+@@ -3027,6 +3043,7 @@ class Option(Parameter):
+         self.prompt_required = prompt_required
+         self.hide_input = hide_input
+         self.hidden = hidden
++        self.requires: tuple[str, ...] = tuple(requires or ())
+ 
+         # Phase 2: flag-kind inference.
+         self.is_flag, self._flag_needs_value = self._infer_flag_kind(

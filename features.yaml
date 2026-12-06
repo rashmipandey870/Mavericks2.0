@@ -1,0 +1,91 @@
+features:
+  - id: bytesize_param_type
+    title: "click.ByteSize ParamType"
+    category: "parameter_types"
+    description: >
+      Add a `ByteSize` ParamType class in `click.types` (exported as `click.ByteSize` and
+      `click.BYTE_SIZE` singleton or `click.ByteSize()`). It parses human-readable byte size
+      strings such as "10KB", "1.5MB", "2GiB", "512B", "100" (bytes) into an integer number of
+      bytes. Supports SI units (B, KB, MB, GB, TB, PB; base 1000) and IEC binary units
+      (KiB, MiB, GiB, TiB, PiB; base 1024), case-insensitively, with optional whitespace between
+      number and unit. Raises `click.BadParameter` via `self.fail(...)` on negative values,
+      unknown units, or non-numeric input.
+    acceptance_criteria:
+      - "`click.ByteSize` is importable from `click` and `click.types`, subclassing `click.ParamType` with `name = 'bytesize'`."
+      - "Accepts `int` directly (if >= 0) and string inputs like `'512'`, `'10B'`, `'10KB'` (10000), `'1KiB'` (1024), `'1.5MB'` (1500000), `'2GiB'` (2147483648), case-insensitive with optional whitespace."
+      - "Rejects negative numbers, empty strings, unknown units (e.g. `'10XB'`), and malformed numbers with `click.BadParameter`."
+      - "Works seamlessly with `@click.option('--size', type=click.ByteSize())` and `CliRunner`."
+    target_files:
+      - "src/click/types.py"
+      - "src/click/__init__.py"
+
+  - id: duration_param_type
+    title: "click.Duration ParamType"
+    category: "parameter_types"
+    description: >
+      Add a `Duration` ParamType class in `click.types` (exported as `click.Duration`).
+      It parses human-readable duration strings such as "1h30m", "45s", "2d", "500ms",
+      "1w2d3h4m5s" into a `datetime.timedelta` object. Also accepts `datetime.timedelta` directly
+      and plain numeric seconds (e.g. "30" or 30). Raises `click.BadParameter` via `self.fail(...)`
+      on negative durations, empty strings, or invalid/unknown units.
+    acceptance_criteria:
+      - "`click.Duration` is importable from `click` and `click.types`, subclassing `click.ParamType` with `name = 'duration'`."
+      - "Parses compound and single-unit strings: `ms` (milliseconds), `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), including floats like `'1.5h'`."
+      - "Returns a `datetime.timedelta` instance; passes through existing `datetime.timedelta` values (if non-negative)."
+      - "Rejects negative values, empty strings, duplicate/invalid syntax, and unknown units with `click.BadParameter`."
+    target_files:
+      - "src/click/types.py"
+      - "src/click/__init__.py"
+
+  - id: mutually_exclusive_option
+    title: "mutually_exclusive=[...] on @click.option"
+    category: "option_validation"
+    description: >
+      Add a `mutually_exclusive: cabc.Sequence[str] | None = None` parameter to `click.Option`
+      (and `@click.option`). When an option with `mutually_exclusive=[...]` is provided on the
+      command line (source is `ParameterSource.COMMANDLINE`) alongside any of the listed option
+      parameter names (also provided on the command line), Click raises `click.UsageError` with
+      a clear message naming the conflicting options.
+    acceptance_criteria:
+      - "`click.Option(..., mutually_exclusive=['other'])` and `@click.option(..., mutually_exclusive=['other'])` are supported."
+      - "If only one of the mutually exclusive options is passed on the CLI, execution succeeds normally."
+      - "If two mutually exclusive options are both passed on the CLI, `click.UsageError` is raised (exit code 2 in CliRunner) with a clear conflict message."
+      - "Default values or `None` for the other option do NOT trigger a conflict when not explicitly supplied on the CLI."
+    target_files:
+      - "src/click/core.py"
+
+  - id: requires_option
+    title: "requires=[...] on @click.option"
+    category: "option_validation"
+    description: >
+      Add a `requires: cabc.Sequence[str] | None = None` parameter to `click.Option`
+      (and `@click.option`). When an option with `requires=[...]` is explicitly supplied on the
+      command line (`ParameterSource.COMMANDLINE`), every required parameter name listed in
+      `requires` must also be provided (not `None` / unset, or explicitly supplied). If any
+      required option is missing, Click raises `click.UsageError` naming the option and the
+      missing required option(s).
+    acceptance_criteria:
+      - "`click.Option(..., requires=['user'])` and `@click.option(..., requires=['user'])` are supported."
+      - "If the option is NOT supplied on the CLI, missing required options do NOT cause an error."
+      - "If the option IS supplied on the CLI and all required options are present, execution succeeds."
+      - "If the option IS supplied on the CLI and any required option is missing, `click.UsageError` is raised (exit code 2 in CliRunner) naming the missing requirement."
+    target_files:
+      - "src/click/core.py"
+
+  - id: command_aliases
+    title: "aliases=[...] on @group.command()"
+    category: "command_routing_and_help"
+    description: >
+      Add an `aliases: cabc.Sequence[str] | None = None` parameter to `click.Command` and
+      `click.Group.add_command` / `@group.command(aliases=[...])`. Users can invoke a subcommand
+      in a `click.Group` using any of its registered aliases. In the group's `--help` output,
+      command listings display the aliases alongside the command name (e.g. `status (st, stat)`).
+      Duplicate alias collisions with existing command names or aliases raise `ValueError` at
+      registration time.
+    acceptance_criteria:
+      - "`@group.command(aliases=['st', 'stat'])` and `group.add_command(cmd, aliases=[...])` work."
+      - "Invoking the group with an alias resolves and executes the target subcommand identically to its primary name."
+      - "Group `--help` output displays aliases next to the command name."
+      - "Registering a conflicting alias or name raises `ValueError`."
+    target_files:
+      - "src/click/core.py"

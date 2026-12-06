@@ -1,0 +1,35 @@
+{
+  "instruction_md": "# Add `click.ByteSize` Parameter Type\n\nImplement a new `ByteSize` parameter type in `click` for parsing human-readable byte size strings into integer byte counts.\n\n## Requirements\n\n1. **Public API**:\n   - Define `class ByteSize(ParamType)` in `src/click/types.py` and re-export it as `click.ByteSize` in `src/click/__init__.py`.\n   - Set `name = \"bytesize\"` on `ByteSize`.\n   - Provide `BYTE_SIZE: t.Final[ByteSize] = ByteSize()` in `src/click/types.py` and re-export `click.BYTE_SIZE` in `src/click/__init__.py`.\n\n2. **Supported Input Formats** (`ByteSize.convert(self, value, param, ctx)`):\n   - If `value` is already an `int` (and not a `bool`), return `value` if `value >= 0`, otherwise call `self.fail(...)`.\n   - If `value` is a `str`, strip leading/trailing whitespace. Reject empty strings.\n   - Parse a non-negative integer or floating-point number followed by optional whitespace and an optional unit suffix.\n   - Supported units (case-insensitive):\n     - Bytes: `\"\"` (no unit) or `\"B\"` -> `1`\n     - SI decimal units (base 1000): `\"KB\"` (`1000`), `\"MB\"` (`1000**2`), `\"GB\"` (`1000**3`), `\"TB\"` (`1000**4`), `\"PB\"` (`1000**5`)\n     - IEC binary units (base 1024): `\"KiB\"` (`1024`), `\"MiB\"` (`1024**2`), `\"GiB\"` (`1024**3`), `\"TiB\"` (`1024**4`), `\"PiB\"` (`1024**5`)\n   - Return `int(number * multiplier)`.\n\n3. **Error Handling**:\n   - Reject booleans, negative numbers, `NaN`/`inf`, empty strings, unknown units (e.g. `\"10XB\"`), and non-numeric strings by calling `self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)` (which raises `click.BadParameter`).\n",
+  "edits": [
+    {
+      "file": "src/click/types.py",
+      "find": "import os\nimport stat",
+      "replace": "import os\nimport re\nimport stat"
+    },
+    {
+      "file": "src/click/types.py",
+      "find": "#: A UUID parameter.\nUUID: t.Final[UUIDParameterType] = UUIDParameterType()",
+      "replace": "#: A UUID parameter.\nUUID: t.Final[UUIDParameterType] = UUIDParameterType()\n\n\nclass ByteSize(ParamType):\n    \"\"\"The ByteSize type converts human-readable size strings into integer bytes.\"\"\"\n\n    name = \"bytesize\"\n\n    _UNITS: t.ClassVar[dict[str, int]] = {\n        \"\": 1,\n        \"b\": 1,\n        \"kb\": 1000,\n        \"mb\": 1000**2,\n        \"gb\": 1000**3,\n        \"tb\": 1000**4,\n        \"pb\": 1000**5,\n        \"kib\": 1024,\n        \"mib\": 1024**2,\n        \"gib\": 1024**3,\n        \"tib\": 1024**4,\n        \"pib\": 1024**5,\n    }\n    _PATTERN: t.ClassVar[re.Pattern[str]] = re.compile(\n        r\"^\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*([a-zA-Z]*)\\s*$\"\n    )\n\n    def convert(\n        self, value: t.Any, param: Parameter | None, ctx: Context | None\n    ) -> int:\n        if isinstance(value, bool):\n            self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)\n\n        if isinstance(value, int):\n            if value < 0:\n                self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)\n            return value\n\n        if not isinstance(value, str):\n            self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)\n\n        match = self._PATTERN.match(value)\n        if not match:\n            self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)\n\n        num_str, unit_str = match.groups()\n        num = float(num_str)\n        if num < 0:\n            self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)\n\n        unit = unit_str.lower()\n        if unit not in self._UNITS:\n            self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)\n\n        return int(num * self._UNITS[unit])\n\n    def __repr__(self) -> str:\n        return \"ByteSize()\"\n\n\n#: A human-readable byte size parameter.\nBYTE_SIZE: t.Final[ByteSize] = ByteSize()"
+    },
+    {
+      "file": "src/click/__init__.py",
+      "find": "from .types import BOOL as BOOL\nfrom .types import Choice as Choice",
+      "replace": "from .types import BOOL as BOOL\nfrom .types import BYTE_SIZE as BYTE_SIZE\nfrom .types import ByteSize as ByteSize\nfrom .types import Choice as Choice"
+    }
+  ],
+  "test_feature_py": "import pytest\nimport click\nfrom click.testing import CliRunner\n\n\ndef test_bytesize_imports():\n    assert hasattr(click, \"ByteSize\")\n    assert hasattr(click, \"BYTE_SIZE\")\n    assert isinstance(click.BYTE_SIZE, click.ByteSize)\n    assert click.ByteSize().name == \"bytesize\"\n\n\n@pytest.mark.parametrize(\n    (\"raw\", \"expected\"),\n    [\n        (0, 0),\n        (512, 512),\n        (\"0\", 0),\n        (\"512\", 512),\n        (\"10B\", 10),\n        (\"10 b\", 10),\n        (\"10KB\", 10_000),\n        (\"1.5MB\", 1_500_000),\n        (\"2GB\", 2_000_000_000),\n        (\"1KiB\", 1024),\n        (\"2.5MiB\", int(2.5 * 1024**2)),\n        (\"2GiB\", 2 * 1024**3),\n        (\"1tib\", 1024**4),\n        (\" 100kb \", 100_000),\n    ],\n)\ndef test_bytesize_valid_inputs(raw, expected):\n    param_type = click.ByteSize()\n    assert param_type.convert(raw, None, None) == expected\n\n\n@pytest.mark.parametrize(\n    \"bad_value\",\n    [\n        \"\",\n        \"   \",\n        \"-10KB\",\n        -5,\n        True,\n        False,\n        \"10XB\",\n        \"KB\",\n        \"abc\",\n        \"1.2.3MB\",\n    ],\n)\ndef test_bytesize_invalid_inputs(bad_value):\n    param_type = click.ByteSize()\n    with pytest.raises(click.BadParameter):\n        param_type.convert(bad_value, None, None)\n\n\ndef test_bytesize_cli_option():\n    @click.command()\n    @click.option(\"--limit\", type=click.ByteSize(), required=True)\n    def cmd(limit):\n        click.echo(str(limit))\n\n    runner = CliRunner()\n    res = runner.invoke(cmd, [\"--limit\", \"1.5MB\"])\n    assert res.exit_code == 0\n    assert res.output.strip() == \"1500000\"\n\n    bad = runner.invoke(cmd, [\"--limit\", \"5XB\"])\n    assert bad.exit_code == 2\n    assert \"not a valid byte size\" in bad.output\n",
+  "mutations": [
+    {
+      "name": "wrong_iec_multiplier",
+      "file": "src/click/types.py",
+      "find": "\"gib\": 1024**3,",
+      "replace": "\"gib\": 1000**3,"
+    },
+    {
+      "name": "allow_negative_bytesize",
+      "file": "src/click/types.py",
+      "find": "if num < 0:\n            self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)",
+      "replace": "if False:\n            self.fail(f\"{value!r} is not a valid byte size.\", param, ctx)"
+    }
+  ]
+}

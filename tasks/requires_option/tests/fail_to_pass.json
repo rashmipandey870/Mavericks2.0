@@ -1,0 +1,8 @@
+[
+  "test_feature.py::test_requires_not_triggered_when_option_absent",
+  "test_feature.py::test_requires_succeeds_when_all_present",
+  "test_feature.py::test_requires_succeeds_in_reverse_order",
+  "test_feature.py::test_requires_fails_when_missing_one",
+  "test_feature.py::test_requires_fails_when_missing_all",
+  "test_feature.py::test_requires_attribute_stored"
+]

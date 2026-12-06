@@ -1,0 +1,40 @@
+{
+  "instruction_md": "# Add `click.Duration` Parameter Type\n\nImplement a new `Duration` parameter type in `click` that parses human-readable duration strings into `datetime.timedelta` objects.\n\n## Requirements\n\n1. **Public API**:\n   - Define `class Duration(ParamType)` in `src/click/types.py` and re-export it as `click.Duration` in `src/click/__init__.py`.\n   - Set `name = \"duration\"` on `Duration`.\n   - Provide `DURATION: t.Final[Duration] = Duration()` in `src/click/types.py` and re-export `click.DURATION` in `src/click/__init__.py`.\n\n2. **Supported Input Formats** (`Duration.convert(self, value, param, ctx)`):\n   - If `value` is already a `datetime.timedelta`, return it if `value >= timedelta(0)`, otherwise call `self.fail(...)`.\n   - If `value` is an `int` or `float` (and not a `bool`), treat as seconds and return `timedelta(seconds=value)` if `value >= 0`, otherwise call `self.fail(...)`.\n   - If `value` is a `str`, strip whitespace. If plain numeric (e.g. `\"30\"`, `\"2.5\"`), return `timedelta(seconds=float(value))`.\n   - Otherwise parse one or more `<number><unit>` tokens (case-insensitive, optional whitespace between tokens), supporting:\n     - `ms`: milliseconds\n     - `s`: seconds\n     - `m`: minutes\n     - `h`: hours\n     - `d`: days\n     - `w`: weeks\n   - Examples: `\"1h30m\"` -> `timedelta(hours=1, minutes=30)`, `\"45s\"` -> `timedelta(seconds=45)`, `\"2d\"` -> `timedelta(days=2)`, `\"500ms\"` -> `timedelta(milliseconds=500)`, `\"1.5h\"` -> `timedelta(hours=1.5)`.\n\n3. **Error Handling**:\n   - Reject booleans, negative values, empty/whitespace strings, unknown units, and malformed strings (e.g. `\"1h30\"`, `\"abc\"`, `\"-5m\"`) via `self.fail(f\"{value!r} is not a valid duration.\", param, ctx)` (raising `click.BadParameter`).\n",
+  "edits": [
+    {
+      "file": "src/click/types.py",
+      "find": "import os\nimport stat",
+      "replace": "import os\nimport re\nimport stat"
+    },
+    {
+      "file": "src/click/types.py",
+      "find": "from datetime import datetime",
+      "replace": "from datetime import datetime\nfrom datetime import timedelta"
+    },
+    {
+      "file": "src/click/types.py",
+      "find": "#: A UUID parameter.\nUUID: t.Final[UUIDParameterType] = UUIDParameterType()",
+      "replace": "#: A UUID parameter.\nUUID: t.Final[UUIDParameterType] = UUIDParameterType()\n\n\nclass Duration(ParamType):\n    \"\"\"The Duration type converts human-readable duration strings into\n    :class:`datetime.timedelta` objects.\n    \"\"\"\n\n    name = \"duration\"\n\n    _UNIT_SECONDS: t.ClassVar[dict[str, float]] = {\n        \"ms\": 0.001,\n        \"s\": 1.0,\n        \"m\": 60.0,\n        \"h\": 3600.0,\n        \"d\": 86400.0,\n        \"w\": 604800.0,\n    }\n    _TOKEN_RE: t.ClassVar[re.Pattern[str]] = re.compile(\n        r\"(\\d+(?:\\.\\d+)?)\\s*(ms|[smhdw])\", re.IGNORECASE\n    )\n    _PLAIN_NUM_RE: t.ClassVar[re.Pattern[str]] = re.compile(r\"^\\d+(?:\\.\\d+)?$\")\n\n    def convert(\n        self, value: t.Any, param: Parameter | None, ctx: Context | None\n    ) -> timedelta:\n        if isinstance(value, bool):\n            self.fail(f\"{value!r} is not a valid duration.\", param, ctx)\n\n        if isinstance(value, timedelta):\n            if value < timedelta(0):\n                self.fail(f\"{value!r} is not a valid duration.\", param, ctx)\n            return value\n\n        if isinstance(value, (int, float)):\n            if value < 0:\n                self.fail(f\"{value!r} is not a valid duration.\", param, ctx)\n            return timedelta(seconds=float(value))\n\n        if not isinstance(value, str):\n            self.fail(f\"{value!r} is not a valid duration.\", param, ctx)\n\n        stripped = value.strip()\n        if not stripped:\n            self.fail(f\"{value!r} is not a valid duration.\", param, ctx)\n\n        if self._PLAIN_NUM_RE.match(stripped):\n            return timedelta(seconds=float(stripped))\n\n        pos = 0\n        total_seconds = 0.0\n        for match in self._TOKEN_RE.finditer(stripped):\n            gap = stripped[pos : match.start()]\n            if gap.strip():\n                self.fail(f\"{value!r} is not a valid duration.\", param, ctx)\n            amount = float(match.group(1))\n            unit = match.group(2).lower()\n            total_seconds += amount * self._UNIT_SECONDS[unit]\n            pos = match.end()\n\n        if pos == 0 or stripped[pos:].strip():\n            self.fail(f\"{value!r} is not a valid duration.\", param, ctx)\n\n        return timedelta(seconds=total_seconds)\n\n    def __repr__(self) -> str:\n        return \"Duration()\"\n\n\n#: A human-readable duration parameter.\nDURATION: t.Final[Duration] = Duration()"
+    },
+    {
+      "file": "src/click/__init__.py",
+      "find": "from .types import DateTime as DateTime",
+      "replace": "from .types import DateTime as DateTime\nfrom .types import DURATION as DURATION\nfrom .types import Duration as Duration"
+    }
+  ],
+  "test_feature_py": "from datetime import timedelta\nimport pytest\nimport click\nfrom click.testing import CliRunner\n\n\ndef test_duration_imports():\n    assert hasattr(click, \"Duration\")\n    assert hasattr(click, \"DURATION\")\n    assert isinstance(click.DURATION, click.Duration)\n    assert click.Duration().name == \"duration\"\n\n\n@pytest.mark.parametrize(\n    (\"raw\", \"expected\"),\n    [\n        (0, timedelta(0)),\n        (30, timedelta(seconds=30)),\n        (1.5, timedelta(seconds=1.5)),\n        (timedelta(minutes=5), timedelta(minutes=5)),\n        (\"45\", timedelta(seconds=45)),\n        (\"45s\", timedelta(seconds=45)),\n        (\"500ms\", timedelta(milliseconds=500)),\n        (\"1h30m\", timedelta(hours=1, minutes=30)),\n        (\"1.5h\", timedelta(hours=1.5)),\n        (\"2d\", timedelta(days=2)),\n        (\"1w2d3h4m5s\", timedelta(weeks=1, days=2, hours=3, minutes=4, seconds=5)),\n        (\" 2H 15M \", timedelta(hours=2, minutes=15)),\n    ],\n)\ndef test_duration_valid_inputs(raw, expected):\n    assert click.Duration().convert(raw, None, None) == expected\n\n\n@pytest.mark.parametrize(\n    \"bad_value\",\n    [\n        \"\",\n        \"   \",\n        \"-5m\",\n        -10,\n        timedelta(seconds=-1),\n        True,\n        False,\n        \"10x\",\n        \"1h30\",\n        \"abc\",\n    ],\n)\ndef test_duration_invalid_inputs(bad_value):\n    with pytest.raises(click.BadParameter):\n        click.Duration().convert(bad_value, None, None)\n\n\ndef test_duration_cli_option():\n    @click.command()\n    @click.option(\"--timeout\", type=click.Duration(), required=True)\n    def cmd(timeout):\n        click.echo(str(int(timeout.total_seconds())))\n\n    runner = CliRunner()\n    res = runner.invoke(cmd, [\"--timeout\", \"1h30m\"])\n    assert res.exit_code == 0\n    assert res.output.strip() == \"5400\"\n\n    bad = runner.invoke(cmd, [\"--timeout\", \"10y\"])\n    assert bad.exit_code == 2\n    assert \"not a valid duration\" in bad.output\n",
+  "mutations": [
+    {
+      "name": "wrong_hours_multiplier",
+      "file": "src/click/types.py",
+      "find": "\"h\": 3600.0,",
+      "replace": "\"h\": 60.0,"
+    },
+    {
+      "name": "skip_trailing_garbage_check",
+      "file": "src/click/types.py",
+      "find": "if pos == 0 or stripped[pos:].strip():",
+      "replace": "if pos == 0:"
+    }
+  ]
+}

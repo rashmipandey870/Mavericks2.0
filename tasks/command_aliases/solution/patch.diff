@@ -1,0 +1,106 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..7eae052 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1047,6 +1047,7 @@ class Command:
+         no_args_is_help: bool = False,
+         hidden: bool = False,
+         deprecated: bool | str = False,
++        aliases: cabc.Sequence[str] | None = None,
+     ) -> None:
+         #: the name the command thinks it has.  Upon registering a command
+         #: on a :class:`Group` the group will default the command name
+@@ -1076,6 +1077,7 @@ class Command:
+         self.no_args_is_help = no_args_is_help
+         self.hidden = hidden
+         self.deprecated = deprecated
++        self.aliases: tuple[str, ...] = tuple(aliases or ())
+ 
+     def to_info_dict(self, ctx: Context) -> dict[str, t.Any]:
+         return {
+@@ -1749,6 +1751,12 @@ class Group(Command):
+ 
+         #: The registered subcommands by their exported names.
+         self.commands = commands
++        self._aliases: dict[str, str] = {}
++        for cname, ccmd in self.commands.items():
++            for alias in getattr(ccmd, "aliases", ()):
++                if alias in self.commands or alias in self._aliases:
++                    raise ValueError(f"Alias {alias!r} conflicts with existing command or alias.")
++                self._aliases[alias] = cname
+ 
+         if no_args_is_help is None:
+             no_args_is_help = not invoke_without_command
+@@ -1800,7 +1808,13 @@ class Group(Command):
+         info_dict.update(commands=commands, chain=self.chain)
+         return info_dict
+ 
+-    def add_command(self, cmd: Command, name: str | None = None) -> None:
++    def add_command(
++        self,
++        cmd: Command,
++        name: str | None = None,
++        *,
++        aliases: cabc.Sequence[str] | None = None,
++    ) -> None:
+         """Registers another :class:`Command` with this group.  If the name
+         is not provided, the name of the command is used.
+         """
+@@ -1808,7 +1822,15 @@ class Group(Command):
+         if name is None:
+             raise TypeError("Command has no name.")
+         _check_nested_chain(self, name, cmd, register=True)
++        resolved_aliases = tuple(aliases) if aliases is not None else getattr(cmd, "aliases", ())
++        if name in self._aliases:
++            raise ValueError(f"Command name {name!r} conflicts with an existing alias.")
++        for alias in resolved_aliases:
++            if alias == name or alias in self.commands or alias in self._aliases:
++                raise ValueError(f"Alias {alias!r} conflicts with existing command or alias.")
+         self.commands[name] = cmd
++        for alias in resolved_aliases:
++            self._aliases[alias] = name
+ 
+     @t.overload
+     def command(self, __func: t.Callable[..., t.Any]) -> Command: ...
+@@ -1960,7 +1982,12 @@ class Group(Command):
+         """Given a context and a command name, this returns a :class:`Command`
+         object if it exists or returns ``None``.
+         """
+-        return self.commands.get(cmd_name)
++        cmd = self.commands.get(cmd_name)
++        if cmd is None:
++            canonical = self._aliases.get(cmd_name)
++            if canonical is not None:
++                cmd = self.commands.get(canonical)
++        return cmd
+ 
+     def list_commands(self, ctx: Context) -> list[str]:
+         """Returns a list of subcommand names in the order they should appear."""
+@@ -1992,12 +2019,24 @@ class Group(Command):
+ 
+         # allow for 3 times the default spacing
+         if len(commands):
+-            limit = formatter.width - 6 - max(len(cmd[0]) for cmd in commands)
++            display_items = []
++            for subcommand, cmd in commands:
++                cmd_aliases = [
++                    a for a, target in self._aliases.items() if target == subcommand
++                ] or list(getattr(cmd, "aliases", ()))
++                label = (
++                    f"{subcommand} ({', '.join(cmd_aliases)})"
++                    if cmd_aliases
++                    else subcommand
++                )
++                display_items.append((label, cmd))
++
++            limit = formatter.width - 6 - max(len(item[0]) for item in display_items)
+ 
+             rows = []
+-            for subcommand, cmd in commands:
++            for label, cmd in display_items:
+                 help = cmd.get_short_help_str(limit)
+-                rows.append((subcommand, help))
++                rows.append((label, help))
+ 
+             if rows:
+                 with formatter.section(_("Commands")):

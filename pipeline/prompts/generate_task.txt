@@ -1,0 +1,27 @@
+You are an expert Python engineer building a benchmark task for the `pallets/click` repository (version 8.5.1).
+
+Feature ID: {feature_id}
+Title: {title}
+Description:
+{description}
+
+Acceptance Criteria:
+{acceptance_criteria}
+
+Relevant files from pallets/click at base commit:
+{code_context}
+
+Produce a JSON object (and ONLY valid JSON, no markdown fences around the JSON) with these exact keys:
+1. "instruction_md": A clear, self-contained requirement document for an AI coding agent. State exact public API names, signatures, behaviours, edge cases, and error types (`click.BadParameter`, `click.UsageError`, `ValueError`, etc.) so hidden tests are completely fair. Do NOT include solution code or implementation hints.
+2. "edits": A JSON list of search-and-replace edits to apply to the repository, each object having:
+   - "file": relative repo file path (e.g. "src/click/types.py")
+   - "find": exact unique substring currently in that file (include enough surrounding lines so it matches uniquely)
+   - "replace": replacement substring implementing the feature cleanly, following click's typing and docstring style.
+3. "test_feature_py": Complete contents of a standalone pytest file `test_feature.py` (with >= 8 thorough tests covering normal cases, edge cases, CliRunner integration, and error cases). Import `click` and `from click.testing import CliRunner`.
+4. "mutations": A list of 2 objects, each with:
+   - "name": short identifier for the mutation
+   - "file": relative repo file path to mutate
+   - "find": exact substring in the patched file to replace
+   - "replace": mutated substring that breaks a behavior or validation branch
+
+{retry_feedback}

@@ -1,0 +1,27 @@
+repo:
+  url: https://github.com/pallets/click
+  local_path: repos/click
+  release_tag: "8.5.1"
+  base_commit: "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
+  license: "BSD-3-Clause"
+
+llm:
+  provider: "anthropic"
+  model: "z-ai/glm-4.7-flash-free"
+  temperature: 0.0
+  max_tokens: 8192
+  max_retries: 3
+
+docker:
+  base_image: "python:3.12-slim"
+  build_timeout_sec: 600.0
+  verifier_timeout_sec: 900.0
+  agent_timeout_sec: 900.0
+
+validation:
+  # Fast, deterministic regression test files from click's suite
+  regression_test_files:
+    - "tests/test_types"
+    - "tests/test_options.py"
+    - "tests/test_commands.py"
+    - "tests/test_formatting.py"

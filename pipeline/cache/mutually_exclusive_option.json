@@ -1,0 +1,35 @@
+{
+  "instruction_md": "# Add `mutually_exclusive` Support to `click.Option`\n\nExtend `click.Option` (and `@click.option(...)`) to support a `mutually_exclusive` parameter that prevents conflicting options from being supplied together on the command line.\n\n## Requirements\n\n1. **Public API**:\n   - Add `mutually_exclusive: cabc.Sequence[str] | None = None` to `click.Option.__init__`, stored on `self.mutually_exclusive: tuple[str, ...] = tuple(mutually_exclusive or ())`.\n   - Expose `\"mutually_exclusive\": list(self.mutually_exclusive)` in `Option.to_info_dict()` if desired, and ensure `@click.option(..., mutually_exclusive=[...])` forwards it to `Option`.\n\n2. **Validation Semantics**:\n   - During `Command.parse_args(ctx, args)` (after all parameters have been parsed into `ctx.params` and their `ParameterSource` recorded), check every `Option` with a non-empty `mutually_exclusive` sequence.\n   - Only consider an option \"supplied\" if `ctx.get_parameter_source(param.name) == ParameterSource.COMMANDLINE`.\n   - If an option `opt` was supplied on the command line AND any `other_name` in `opt.mutually_exclusive` was ALSO supplied on the command line (`ctx.get_parameter_source(other_name) == ParameterSource.COMMANDLINE`), raise `click.UsageError` (with `ctx=ctx`) stating that the options are mutually exclusive and cannot be used together.\n\n3. **Edge Cases**:\n   - Default values (even non-`None` defaults) or environment variables for the other option must NOT trigger a conflict if the other option was not passed on the command line.\n   - Works regardless of the order in which the conflicting options appear on the command line.\n",
+  "edits": [
+    {
+      "file": "src/click/core.py",
+      "find": "        deprecated: bool | str = False,\n        **attrs: t.Any,",
+      "replace": "        deprecated: bool | str = False,\n        mutually_exclusive: cabc.Sequence[str] | None = None,\n        **attrs: t.Any,"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "        self.hide_input = hide_input\n        self.hidden = hidden",
+      "replace": "        self.hide_input = hide_input\n        self.hidden = hidden\n        self.mutually_exclusive: tuple[str, ...] = tuple(mutually_exclusive or ())"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "        ctx.args = args\n        ctx._opt_prefixes.update(parser._opt_prefixes)",
+      "replace": "        if not ctx.resilient_parsing:\n            for param in self.get_params(ctx):\n                if isinstance(param, Option) and param.mutually_exclusive:\n                    if (\n                        param.name is not None\n                        and ctx.get_parameter_source(param.name) == ParameterSource.COMMANDLINE\n                    ):\n                        for other in param.mutually_exclusive:\n                            if ctx.get_parameter_source(other) == ParameterSource.COMMANDLINE:\n                                raise UsageError(\n                                    f\"Illegal usage: {param.name!r} is mutually exclusive with {other!r}.\",\n                                    ctx=ctx,\n                                )\n\n        ctx.args = args\n        ctx._opt_prefixes.update(parser._opt_prefixes)"
+    }
+  ],
+  "test_feature_py": "import pytest\nimport click\nfrom click.testing import CliRunner\n\n\ndef _make_cmd():\n    @click.command()\n    @click.option(\"--json-out\", is_flag=True, mutually_exclusive=[\"yaml_out\", \"csv_out\"])\n    @click.option(\"--yaml-out\", is_flag=True, default=False)\n    @click.option(\"--csv-out\", is_flag=True)\n    def export(json_out, yaml_out, csv_out):\n        click.echo(f\"json={json_out},yaml={yaml_out},csv={csv_out}\")\n\n    return export\n\n\ndef test_mutually_exclusive_single_option_succeeds():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [\"--json-out\"])\n    assert res.exit_code == 0\n    assert \"json=True,yaml=False\" in res.output\n\n\ndef test_mutually_exclusive_none_supplied_succeeds():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [])\n    assert res.exit_code == 0\n\n\ndef test_mutually_exclusive_conflict_raises_usage_error():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [\"--json-out\", \"--yaml-out\"])\n    assert res.exit_code == 2\n    assert \"mutually exclusive\" in res.output.lower()\n\n\ndef test_mutually_exclusive_reverse_order_conflict():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [\"--csv-out\", \"--json-out\"])\n    assert res.exit_code == 2\n    assert \"mutually exclusive\" in res.output.lower()\n\n\ndef test_mutually_exclusive_with_non_default_other_no_conflict():\n    @click.command()\n    @click.option(\"--a\", is_flag=True, mutually_exclusive=[\"b\"])\n    @click.option(\"--b\", default=\"fallback\")\n    def cmd(a, b):\n        click.echo(f\"{a}:{b}\")\n\n    runner = CliRunner()\n    res = runner.invoke(cmd, [\"--a\"])\n    assert res.exit_code == 0\n    assert res.output.strip() == \"True:fallback\"\n\n\ndef test_mutually_exclusive_attribute_stored():\n    opt = click.Option([\"--a\"], mutually_exclusive=[\"b\", \"c\"])\n    assert opt.mutually_exclusive == (\"b\", \"c\")\n",
+  "mutations": [
+    {
+      "name": "disable_conflict_raise",
+      "file": "src/click/core.py",
+      "find": "if ctx.get_parameter_source(other) == ParameterSource.COMMANDLINE:",
+      "replace": "if False:"
+    },
+    {
+      "name": "check_default_source_as_conflict",
+      "file": "src/click/core.py",
+      "find": "if ctx.get_parameter_source(other) == ParameterSource.COMMANDLINE:",
+      "replace": "if ctx.get_parameter_source(other) is not None:"
+    }
+  ]
+}

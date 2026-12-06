@@ -1,0 +1,50 @@
+{
+  "instruction_md": "# Add Subcommand `aliases` Support to `click.Command` and `click.Group`\n\nExtend `click.Command` and `click.Group` so subcommands can be registered with aliases, invoked by any alias, and displayed with their aliases in group `--help` output.\n\n## Requirements\n\n1. **Public API**:\n   - Add `aliases: cabc.Sequence[str] | None = None` to `click.Command.__init__`, stored as `self.aliases: tuple[str, ...] = tuple(aliases or ())`.\n   - Update `Group.add_command(self, cmd: Command, name: str | None = None, *, aliases: cabc.Sequence[str] | None = None) -> None` to accept optional `aliases` (falling back to `cmd.aliases` if `aliases is None`).\n   - `@group.command(aliases=[...])` works seamlessly because `@group.command` forwards keyword arguments to `Command` and `add_command`.\n\n2. **Command Resolution & Collision Detection**:\n   - Maintain an alias mapping (e.g. `self._aliases: dict[str, str] = {}`) on `Group` mapping each alias to the canonical command name.\n   - In `Group.add_command`: if the primary `name` or any alias collides with an already-registered command name or alias on the group, raise `ValueError`.\n   - In `Group.get_command(self, ctx, cmd_name)`: look up `cmd_name` in `self.commands`; if not found, resolve via `self._aliases.get(cmd_name)` and return `self.commands.get(canonical)`.\n\n3. **Help Rendering**:\n   - In `Group.format_commands(self, ctx, formatter)`: for each visible command, if it has aliases (from `cmd.aliases` or registered aliases), format its left column as `f\"{subcommand} ({', '.join(aliases)})\"` (e.g. `status (st, stat)`), and compute `limit` using the formatted label width.\n",
+  "edits": [
+    {
+      "file": "src/click/core.py",
+      "find": "        hidden: bool = False,\n        deprecated: bool | str = False,\n    ) -> None:",
+      "replace": "        hidden: bool = False,\n        deprecated: bool | str = False,\n        aliases: cabc.Sequence[str] | None = None,\n    ) -> None:"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "        self.hidden = hidden\n        self.deprecated = deprecated",
+      "replace": "        self.hidden = hidden\n        self.deprecated = deprecated\n        self.aliases: tuple[str, ...] = tuple(aliases or ())"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "        #: The registered subcommands by their exported names.\n        self.commands = commands",
+      "replace": "        #: The registered subcommands by their exported names.\n        self.commands = commands\n        self._aliases: dict[str, str] = {}\n        for cname, ccmd in self.commands.items():\n            for alias in getattr(ccmd, \"aliases\", ()):\n                if alias in self.commands or alias in self._aliases:\n                    raise ValueError(f\"Alias {alias!r} conflicts with existing command or alias.\")\n                self._aliases[alias] = cname"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "    def add_command(self, cmd: Command, name: str | None = None) -> None:\n        \"\"\"Registers another :class:`Command` with this group.  If the name\n        is not provided, the name of the command is used.\n        \"\"\"\n        name = name or cmd.name\n        if name is None:\n            raise TypeError(\"Command has no name.\")\n        _check_nested_chain(self, name, cmd, register=True)\n        self.commands[name] = cmd",
+      "replace": "    def add_command(\n        self,\n        cmd: Command,\n        name: str | None = None,\n        *,\n        aliases: cabc.Sequence[str] | None = None,\n    ) -> None:\n        \"\"\"Registers another :class:`Command` with this group.  If the name\n        is not provided, the name of the command is used.\n        \"\"\"\n        name = name or cmd.name\n        if name is None:\n            raise TypeError(\"Command has no name.\")\n        _check_nested_chain(self, name, cmd, register=True)\n        resolved_aliases = tuple(aliases) if aliases is not None else getattr(cmd, \"aliases\", ())\n        if name in self._aliases:\n            raise ValueError(f\"Command name {name!r} conflicts with an existing alias.\")\n        for alias in resolved_aliases:\n            if alias == name or alias in self.commands or alias in self._aliases:\n                raise ValueError(f\"Alias {alias!r} conflicts with existing command or alias.\")\n        self.commands[name] = cmd\n        for alias in resolved_aliases:\n            self._aliases[alias] = name"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "    def get_command(self, ctx: Context, cmd_name: str) -> Command | None:\n        \"\"\"Given a context and a command name, this returns a :class:`Command`\n        object if it exists or returns ``None``.\n        \"\"\"\n        return self.commands.get(cmd_name)",
+      "replace": "    def get_command(self, ctx: Context, cmd_name: str) -> Command | None:\n        \"\"\"Given a context and a command name, this returns a :class:`Command`\n        object if it exists or returns ``None``.\n        \"\"\"\n        cmd = self.commands.get(cmd_name)\n        if cmd is None:\n            canonical = self._aliases.get(cmd_name)\n            if canonical is not None:\n                cmd = self.commands.get(canonical)\n        return cmd"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "        # allow for 3 times the default spacing\n        if len(commands):\n            limit = formatter.width - 6 - max(len(cmd[0]) for cmd in commands)\n\n            rows = []\n            for subcommand, cmd in commands:\n                help = cmd.get_short_help_str(limit)\n                rows.append((subcommand, help))",
+      "replace": "        # allow for 3 times the default spacing\n        if len(commands):\n            display_items = []\n            for subcommand, cmd in commands:\n                cmd_aliases = [\n                    a for a, target in self._aliases.items() if target == subcommand\n                ] or list(getattr(cmd, \"aliases\", ()))\n                label = (\n                    f\"{subcommand} ({', '.join(cmd_aliases)})\"\n                    if cmd_aliases\n                    else subcommand\n                )\n                display_items.append((label, cmd))\n\n            limit = formatter.width - 6 - max(len(item[0]) for item in display_items)\n\n            rows = []\n            for label, cmd in display_items:\n                help = cmd.get_short_help_str(limit)\n                rows.append((label, help))"
+    }
+  ],
+  "test_feature_py": "import pytest\nimport click\nfrom click.testing import CliRunner\n\n\ndef _make_group():\n    @click.group()\n    def cli():\n        pass\n\n    @cli.command(aliases=[\"st\", \"stat\"])\n    def status():\n        \"\"\"Show current status.\"\"\"\n        click.echo(\"status ok\")\n\n    @cli.command()\n    def version():\n        \"\"\"Show version.\"\"\"\n        click.echo(\"1.0\")\n\n    return cli\n\n\ndef test_alias_invocation_primary_and_aliases():\n    cli = _make_group()\n    runner = CliRunner()\n    for name in [\"status\", \"st\", \"stat\"]:\n        res = runner.invoke(cli, [name])\n        assert res.exit_code == 0\n        assert res.output.strip() == \"status ok\"\n\n\ndef test_alias_shown_in_help():\n    cli = _make_group()\n    runner = CliRunner()\n    res = runner.invoke(cli, [\"--help\"])\n    assert res.exit_code == 0\n    assert \"status (st, stat)\" in res.output\n\n\ndef test_add_command_with_explicit_aliases():\n    @click.group()\n    def cli():\n        pass\n\n    @click.command()\n    def build():\n        click.echo(\"building\")\n\n    cli.add_command(build, aliases=[\"b\"])\n    runner = CliRunner()\n    res = runner.invoke(cli, [\"b\"])\n    assert res.exit_code == 0\n    assert res.output.strip() == \"building\"\n\n\ndef test_alias_collision_raises_value_error():\n    @click.group()\n    def cli():\n        pass\n\n    @cli.command(aliases=[\"s\"])\n    def status():\n        pass\n\n    with pytest.raises(ValueError):\n        @cli.command(aliases=[\"s\"])\n        def sync():\n            pass\n\n\ndef test_unknown_alias_fails():\n    cli = _make_group()\n    runner = CliRunner()\n    res = runner.invoke(cli, [\"unknown\"])\n    assert res.exit_code == 2\n",
+  "mutations": [
+    {
+      "name": "disable_alias_lookup",
+      "file": "src/click/core.py",
+      "find": "canonical = self._aliases.get(cmd_name)",
+      "replace": "canonical = None"
+    },
+    {
+      "name": "hide_aliases_in_help",
+      "file": "src/click/core.py",
+      "find": "f\"{subcommand} ({', '.join(cmd_aliases)})\"",
+      "replace": "subcommand"
+    }
+  ]
+}

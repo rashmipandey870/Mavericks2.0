@@ -1,0 +1,35 @@
+{
+  "instruction_md": "# Add `requires` Dependency Validation to `click.Option`\n\nExtend `click.Option` (and `@click.option(...)`) to support a `requires` parameter declaring other option/parameter names that must be present whenever this option is supplied on the command line.\n\n## Requirements\n\n1. **Public API**:\n   - Add `requires: cabc.Sequence[str] | None = None` to `click.Option.__init__`, stored on `self.requires: tuple[str, ...] = tuple(requires or ())`.\n   - Ensure `@click.option(..., requires=[...])` forwards `requires` to `Option`.\n\n2. **Validation Semantics**:\n   - During `Command.parse_args(ctx, args)` (after all parameters have been parsed into `ctx.params` and `UNSET` values converted to `None`), check every `Option` with a non-empty `requires` sequence.\n   - If `param.name` was supplied on the command line (`ctx.get_parameter_source(param.name) == ParameterSource.COMMANDLINE`), verify that every `req_name` in `param.requires` has a non-`None` value in `ctx.params` (and its source is not `None`).\n   - If any required parameter is missing (`ctx.params.get(req_name) is None`), raise `click.UsageError` (with `ctx=ctx`) naming both the option and the missing required option(s).\n\n3. **Edge Cases**:\n   - If the option with `requires=[...]` is NOT passed on the command line, missing dependencies must NOT cause an error.\n   - Required parameters satisfied via CLI flags, options, or defaults are accepted as long as `ctx.params.get(req_name) is not None`.\n   - Works regardless of option order on the command line.\n",
+  "edits": [
+    {
+      "file": "src/click/core.py",
+      "find": "        deprecated: bool | str = False,\n        **attrs: t.Any,",
+      "replace": "        deprecated: bool | str = False,\n        requires: cabc.Sequence[str] | None = None,\n        **attrs: t.Any,"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "        self.hide_input = hide_input\n        self.hidden = hidden",
+      "replace": "        self.hide_input = hide_input\n        self.hidden = hidden\n        self.requires: tuple[str, ...] = tuple(requires or ())"
+    },
+    {
+      "file": "src/click/core.py",
+      "find": "        ctx.args = args\n        ctx._opt_prefixes.update(parser._opt_prefixes)",
+      "replace": "        if not ctx.resilient_parsing:\n            for param in self.get_params(ctx):\n                if isinstance(param, Option) and param.requires:\n                    if (\n                        param.name is not None\n                        and ctx.get_parameter_source(param.name) == ParameterSource.COMMANDLINE\n                    ):\n                        missing = [r for r in param.requires if ctx.params.get(r) is None]\n                        if missing:\n                            req_list = \", \".join(repr(m) for m in missing)\n                            raise UsageError(\n                                f\"Option {param.name!r} requires {req_list}.\",\n                                ctx=ctx,\n                            )\n\n        ctx.args = args\n        ctx._opt_prefixes.update(parser._opt_prefixes)"
+    }
+  ],
+  "test_feature_py": "import pytest\nimport click\nfrom click.testing import CliRunner\n\n\ndef _make_cmd():\n    @click.command()\n    @click.option(\"--user\", default=None)\n    @click.option(\"--host\", default=None)\n    @click.option(\"--deploy\", is_flag=True, requires=[\"user\", \"host\"])\n    def cli(user, host, deploy):\n        click.echo(f\"deploy={deploy},user={user},host={host}\")\n\n    return cli\n\n\ndef test_requires_not_triggered_when_option_absent():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [])\n    assert res.exit_code == 0\n    assert \"deploy=False\" in res.output\n\n\ndef test_requires_succeeds_when_all_present():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [\"--deploy\", \"--user\", \"alice\", \"--host\", \"prod\"])\n    assert res.exit_code == 0\n    assert \"deploy=True,user=alice,host=prod\" in res.output\n\n\ndef test_requires_succeeds_in_reverse_order():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [\"--host\", \"prod\", \"--user\", \"alice\", \"--deploy\"])\n    assert res.exit_code == 0\n\n\ndef test_requires_fails_when_missing_one():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [\"--deploy\", \"--user\", \"alice\"])\n    assert res.exit_code == 2\n    assert \"requires\" in res.output.lower()\n    assert \"host\" in res.output\n\n\ndef test_requires_fails_when_missing_all():\n    runner = CliRunner()\n    res = runner.invoke(_make_cmd(), [\"--deploy\"])\n    assert res.exit_code == 2\n    assert \"user\" in res.output\n\n\ndef test_requires_attribute_stored():\n    opt = click.Option([\"--deploy\"], requires=[\"user\", \"host\"])\n    assert opt.requires == (\"user\", \"host\")\n",
+  "mutations": [
+    {
+      "name": "ignore_missing_dependencies",
+      "file": "src/click/core.py",
+      "find": "missing = [r for r in param.requires if ctx.params.get(r) is None]",
+      "replace": "missing = []"
+    },
+    {
+      "name": "always_enforce_requires_even_when_absent",
+      "file": "src/click/core.py",
+      "find": "and ctx.get_parameter_source(param.name) == ParameterSource.COMMANDLINE",
+      "replace": "and True"
+    }
+  ]
+}

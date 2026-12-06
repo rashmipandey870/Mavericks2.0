@@ -1,0 +1,8 @@
+[
+  "test_feature.py::test_mutually_exclusive_single_option_succeeds",
+  "test_feature.py::test_mutually_exclusive_none_supplied_succeeds",
+  "test_feature.py::test_mutually_exclusive_conflict_raises_usage_error",
+  "test_feature.py::test_mutually_exclusive_reverse_order_conflict",
+  "test_feature.py::test_mutually_exclusive_with_non_default_other_no_conflict",
+  "test_feature.py::test_mutually_exclusive_attribute_stored"
+]

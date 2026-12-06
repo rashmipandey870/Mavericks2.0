@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+repos/
+outputs/
+harbor_runs/
+*.log
+.pytest_cache/
+tmp_worktrees/

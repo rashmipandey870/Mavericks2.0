@@ -1,0 +1,92 @@
+diff --git a/src/click/__init__.py b/src/click/__init__.py
+index a34ab02..c3ff2a6 100644
+--- a/src/click/__init__.py
++++ b/src/click/__init__.py
+@@ -54,6 +54,8 @@ from .termui import secho as secho
+ from .termui import style as style
+ from .termui import unstyle as unstyle
+ from .types import BOOL as BOOL
++from .types import BYTE_SIZE as BYTE_SIZE
++from .types import ByteSize as ByteSize
+ from .types import Choice as Choice
+ from .types import DateTime as DateTime
+ from .types import File as File
+diff --git a/src/click/types.py b/src/click/types.py
+index b6e98a9..0c7571a 100644
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -4,6 +4,7 @@ import abc
+ import collections.abc as cabc
+ import enum
+ import os
++import re
+ import stat
+ import sys
+ import typing as t
+@@ -1430,6 +1431,66 @@ BOOL: t.Final[BoolParamType] = BoolParamType()
+ UUID: t.Final[UUIDParameterType] = UUIDParameterType()
+ 
+ 
++class ByteSize(ParamType):
++    """The ByteSize type converts human-readable size strings into integer bytes."""
++
++    name = "bytesize"
++
++    _UNITS: t.ClassVar[dict[str, int]] = {
++        "": 1,
++        "b": 1,
++        "kb": 1000,
++        "mb": 1000**2,
++        "gb": 1000**3,
++        "tb": 1000**4,
++        "pb": 1000**5,
++        "kib": 1024,
++        "mib": 1024**2,
++        "gib": 1024**3,
++        "tib": 1024**4,
++        "pib": 1024**5,
++    }
++    _PATTERN: t.ClassVar[re.Pattern[str]] = re.compile(
++        r"^\s*([+-]?\d+(?:\.\d+)?)\s*([a-zA-Z]*)\s*$"
++    )
++
++    def convert(
++        self, value: t.Any, param: Parameter | None, ctx: Context | None
++    ) -> int:
++        if isinstance(value, bool):
++            self.fail(f"{value!r} is not a valid byte size.", param, ctx)
++
++        if isinstance(value, int):
++            if value < 0:
++                self.fail(f"{value!r} is not a valid byte size.", param, ctx)
++            return value
++
++        if not isinstance(value, str):
++            self.fail(f"{value!r} is not a valid byte size.", param, ctx)
++
++        match = self._PATTERN.match(value)
++        if not match:
++            self.fail(f"{value!r} is not a valid byte size.", param, ctx)
++
++        num_str, unit_str = match.groups()
++        num = float(num_str)
++        if num < 0:
++            self.fail(f"{value!r} is not a valid byte size.", param, ctx)
++
++        unit = unit_str.lower()
++        if unit not in self._UNITS:
++            self.fail(f"{value!r} is not a valid byte size.", param, ctx)
++
++        return int(num * self._UNITS[unit])
++
++    def __repr__(self) -> str:
++        return "ByteSize()"
++
++
++#: A human-readable byte size parameter.
++BYTE_SIZE: t.Final[ByteSize] = ByteSize()
++
++
+ class OptionHelpExtra(t.TypedDict, total=False):
+     envvars: tuple[str, ...]
+     default: str

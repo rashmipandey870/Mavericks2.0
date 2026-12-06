@@ -1,0 +1,7 @@
+[
+  "test_feature.py::test_alias_invocation_primary_and_aliases",
+  "test_feature.py::test_alias_shown_in_help",
+  "test_feature.py::test_add_command_with_explicit_aliases",
+  "test_feature.py::test_alias_collision_raises_value_error",
+  "test_feature.py::test_unknown_alias_fails"
+]
